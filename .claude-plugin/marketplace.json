@@ -1,0 +1,13 @@
+{
+  "name": "outloud",
+  "owner": {
+    "name": "logesh-kumar"
+  },
+  "plugins": [
+    {
+      "name": "outloud",
+      "source": "./",
+      "description": "Reads each Claude Code reply out loud using your OS's built-in voice."
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "name": "outloud",
+  "version": "0.1.0",
+  "description": "Reads each Claude Code reply out loud using your OS's built-in voice. No cloud, no API keys.",
+  "license": "MIT",
+  "keywords": [
+    "voice",
+    "tts",
+    "speech",
+    "accessibility",
+    "hooks"
+  ],
+  "author": {
+    "name": "logesh-kumar"
+  },
+  "repository": "https://github.com/logesh-kumar/outloud"
+}
