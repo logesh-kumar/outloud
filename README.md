@@ -99,6 +99,17 @@ git tag vX.Y.Z && git push origin vX.Y.Z
 The `release` workflow tests, builds macOS, Linux and Windows binaries, and
 attaches them to a GitHub release.
 
+### Publish the plugin
+
+The plugin directory tracks the `stable` branch. To publish, run the
+`publish-plugin` workflow from the Actions tab. It checks the plugin and then
+moves `stable` to the commit you chose. Without Actions, do the same by hand:
+
+```sh
+claude plugin validate --strict --profile directory .
+git push origin main:stable
+```
+
 ## License
 
 MIT

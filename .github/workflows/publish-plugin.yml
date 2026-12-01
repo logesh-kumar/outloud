@@ -1,0 +1,45 @@
+# Run this by hand (Actions tab -> publish-plugin -> Run workflow) to publish
+# the plugin to Anthropic's plugin directory.
+#
+# The directory has no upload API and takes no API key. It watches one branch
+# of this repo and picks up whatever lands there. So "publishing" means:
+# check the plugin, then move the `stable` branch to the chosen commit.
+# The directory listing must be set to track the `stable` branch.
+name: publish-plugin
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit to publish
+        default: main
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+
+      - name: Plugin and crate versions must match
+        run: |
+          plugin=$(jq -r .version .claude-plugin/plugin.json)
+          crate=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          echo "plugin.json: $plugin, Cargo.toml: $crate"
+          [ "$plugin" = "$crate" ]
+
+      - name: Run the directory's checks
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          claude plugin validate --strict --profile directory .
+
+      # A plain push only moves `stable` forward. If the chosen commit is
+      # behind what is already published, this fails instead of rolling back.
+      - name: Publish by moving the stable branch
+        run: git push origin HEAD:refs/heads/stable
