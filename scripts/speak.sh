@@ -16,5 +16,5 @@ do
   fi
 done
 
-echo "outloud: binary not found. Install it with: cargo install --git https://github.com/logesh-kumar/outloud" >&2
+echo "outloud: binary not found. Install it with: cargo install outloud" >&2
 exit 0

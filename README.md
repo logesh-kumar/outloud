@@ -18,10 +18,11 @@ stdin, never through a shell.
 1. Install the binary (needs [Rust](https://rustup.rs)):
 
    ```sh
-   cargo install --git https://github.com/logesh-kumar/outloud
+   cargo install outloud
    ```
 
-   Or download a prebuilt binary from the Releases page and put it on your `PATH`.
+   Or download a prebuilt binary from the
+   [Releases page](https://github.com/logesh-kumar/outloud/releases) and put it on your `PATH`.
 
 2. Add the plugin in Claude Code:
 
