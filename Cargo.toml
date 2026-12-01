@@ -5,6 +5,9 @@ edition = "2021"
 description = "Claude Code Stop hook that reads each reply out loud with your OS built-in voice"
 license = "MIT"
 repository = "https://github.com/logesh-kumar/outloud"
+readme = "README.md"
+keywords = ["claude", "tts", "speech", "voice", "hook"]
+categories = ["command-line-utilities", "accessibility"]
 
 [dependencies]
 serde_json = "1"
