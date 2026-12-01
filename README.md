@@ -55,10 +55,29 @@ echo '{"transcript_path":"/path/to/transcript.jsonl"}' | outloud --dry-run
 
 `--dry-run` prints the speech command and the cleaned text instead of speaking.
 
-## Turn it off
+## Turn it on and off
 
-- For one session: start Claude Code with `OUTLOUD_OFF=1` (plugin install only).
-- For good: `/plugin uninstall outloud@outloud`, or remove the `Stop` entry from your settings.
+With the plugin installed, use the slash commands:
+
+```
+/outloud:off
+/outloud:on
+```
+
+From a terminal, the binary does the same thing:
+
+```sh
+outloud off      # mute
+outloud on       # unmute
+outloud toggle   # flip
+outloud status   # show the current state
+```
+
+The switch is a file, `~/.outloud-off`. It takes effect on the next reply, in
+every session, with no restart.
+
+- To stop a reply mid-sentence on macOS: `killall say`.
+- To remove it for good: `/plugin uninstall outloud@outloud`, or delete the `Stop` entry from your settings.
 - Run `/hooks` in Claude Code to see whether the hook is registered.
 
 ## Develop
@@ -74,7 +93,7 @@ cargo install --path .
 Bump `version` in `Cargo.toml` and `.claude-plugin/plugin.json`, then:
 
 ```sh
-git tag v0.1.0 && git push origin v0.1.0
+git tag vX.Y.Z && git push origin vX.Y.Z
 ```
 
 The `release` workflow tests, builds macOS, Linux and Windows binaries, and

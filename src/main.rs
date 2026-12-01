@@ -1,35 +1,96 @@
 //! Claude Code `Stop` hook: reads Claude's last reply aloud using the
 //! operating system's built-in voice (no cloud, no API keys).
 //!
-//! Claude Code runs this after every reply and sends a JSON object on stdin
-//! that includes `transcript_path`, a JSONL file with one event per line.
+//! Claude Code runs this after every reply and sends a JSON object on stdin.
+//! Newer versions include the reply itself as `last_assistant_message`;
+//! older ones only give `transcript_path`, a JSONL file with one event per line.
+//!
+//! `outloud on|off|toggle|status` switches the voice without touching settings.
 
 use regex::Regex;
 use serde_json::Value;
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Read, Write};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 const MAX_CHARS: usize = 4000;
+const SWITCH_WORDS: [&str; 4] = ["on", "off", "toggle", "status"];
 
 fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+
+    // `outloud off`, `outloud toggle` etc. flip the switch and exit.
+    // The last matching word wins, so `outloud toggle off` means "off".
+    if let Some(word) = args
+        .iter()
+        .rev()
+        .find(|a| SWITCH_WORDS.contains(&a.as_str()))
+    {
+        switch(word);
+        return;
+    }
+
     // A hook should never break Claude Code, so failures exit quietly.
-    if let Err(e) = run() {
+    let dry_run = args.iter().any(|a| a == "--dry-run");
+    if let Err(e) = run(dry_run) {
         eprintln!("outloud: {e}");
     }
 }
 
-fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let dry_run = std::env::args().any(|a| a == "--dry-run");
+/// The voice is off while this file exists: `~/.outloud-off`.
+fn off_flag() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
+    Some(PathBuf::from(home).join(".outloud-off"))
+}
+
+fn is_off() -> bool {
+    off_flag().is_some_and(|flag| flag.exists())
+}
+
+/// Turns the voice on or off by removing or creating the flag file.
+fn switch(word: &str) {
+    let Some(flag) = off_flag() else {
+        println!("outloud: could not find your home folder");
+        return;
+    };
+    let turn_off = match word {
+        "off" => true,
+        "on" => false,
+        "toggle" => !flag.exists(),
+        _ => flag.exists(), // "status": leave it as it is
+    };
+    // Errors are ignored on purpose: the line below reports what is true now.
+    if turn_off {
+        let _ = File::create(&flag);
+    } else {
+        let _ = fs::remove_file(&flag);
+    }
+    println!("outloud is {}", if flag.exists() { "off" } else { "on" });
+}
+
+fn run(dry_run: bool) -> Result<(), Box<dyn std::error::Error>> {
+    if is_off() && !dry_run {
+        return Ok(());
+    }
 
     let mut input = String::new();
     io::stdin().read_to_string(&mut input)?;
     let hook: Value = serde_json::from_str(&input)?;
-    let path = hook["transcript_path"]
-        .as_str()
-        .ok_or("no transcript_path in hook input")?;
 
-    let text = clean(&last_reply(path)?);
+    // Prefer the reply Claude Code hands us. The transcript file can lag
+    // behind: when this hook runs, the newest reply may not be written yet.
+    let reply = match hook["last_assistant_message"].as_str() {
+        Some(message) if !message.trim().is_empty() => message.to_string(),
+        _ => {
+            let path = hook["transcript_path"]
+                .as_str()
+                .ok_or("no last_assistant_message or transcript_path in hook input")?;
+            last_reply(path)?
+        }
+    };
+
+    let text = clean(&reply);
     if text.is_empty() {
         return Ok(());
     }
@@ -114,7 +175,11 @@ fn speak(text: &str) -> Result<(), Box<dyn std::error::Error>> {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()?;
-    child.stdin.take().ok_or("no stdin")?.write_all(text.as_bytes())?;
+    child
+        .stdin
+        .take()
+        .ok_or("no stdin")?
+        .write_all(text.as_bytes())?;
     // stdin is dropped here, closing the pipe so the voice knows the text ended.
     Ok(())
 }

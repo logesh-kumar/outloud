@@ -2,7 +2,7 @@
 # Plugin entry point: find the outloud binary and hand it the hook's stdin.
 # A hook must never break Claude Code, so this always exits 0.
 
-# OUTLOUD_OFF=1 mutes the voice without uninstalling the plugin.
+# OUTLOUD_OFF=1 mutes the voice for one session. `outloud off` mutes it everywhere.
 [ -n "$OUTLOUD_OFF" ] && exit 0
 
 for bin in \

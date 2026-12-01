@@ -1,6 +1,6 @@
 [package]
 name = "outloud"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Claude Code Stop hook that reads each reply out loud with your OS built-in voice"
 license = "MIT"
