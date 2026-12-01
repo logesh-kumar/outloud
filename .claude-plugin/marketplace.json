@@ -1,5 +1,6 @@
 {
   "name": "outloud",
+  "description": "outloud: hear Claude Code replies read aloud with your OS's built-in voice.",
   "owner": {
     "name": "logesh-kumar"
   },
