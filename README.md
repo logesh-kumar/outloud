@@ -9,8 +9,10 @@ with your operating system's built-in voice. No cloud, no API keys.
 | Windows | PowerShell `System.Speech`                      |
 | Linux   | `espeak-ng` if installed, otherwise `spd-say`   |
 
-Code blocks are spoken as "code block", markdown symbols are stripped, and
-replies are capped at 4000 characters. The text is passed to the voice on
+Code blocks are spoken as "code block", markdown symbols, list bullets and
+table pipes are stripped, bare URLs are read as just their host name, and
+replies are capped at 4000 characters. A new reply stops the one still being
+read, so two replies never talk over each other. The text is passed to the voice on
 stdin, never through a shell.
 
 ## Install
@@ -76,7 +78,7 @@ outloud status   # show the current state
 The switch is a file, `~/.outloud-off`. It takes effect on the next reply, in
 every session, with no restart.
 
-- To stop a reply mid-sentence on macOS: `killall say`.
+- `outloud off` also stops the reply that is being read right now.
 - To remove it for good: `/plugin uninstall outloud@outloud`, or delete the `Stop` entry from your settings.
 - Run `/hooks` in Claude Code to see whether the hook is registered.
 
