@@ -5,22 +5,44 @@
 //! Newer versions include the reply itself as `last_assistant_message`;
 //! older ones only give `transcript_path`, a JSONL file with one event per line.
 //!
-//! `outloud on|off|toggle|status` switches the voice without touching settings.
+//! `outloud on|off|toggle|status` switches the voice without touching settings,
+//! and `outloud stop|pause|resume` controls the reply being read right now.
+//! Only one reply is read at a time, across every Claude Code session.
 
 use regex::Regex;
 use serde_json::Value;
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::thread;
+use std::time::Duration;
 
 const MAX_CHARS: usize = 4000;
-const SWITCH_WORDS: [&str; 4] = ["on", "off", "toggle", "status"];
+const SWITCH_WORDS: [&str; 7] = ["on", "off", "toggle", "status", "stop", "pause", "resume"];
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
 
-    // `outloud off`, `outloud toggle` etc. flip the switch and exit.
+    // `outloud --watch <owner> <voice> <program>`: started by `speak`, see `watch`.
+    if args.first().map(String::as_str) == Some("--watch") && args.len() == 4 {
+        watch(&args[1], &args[2], &args[3]);
+        return;
+    }
+
+    // `--session-end` runs from the SessionEnd hook: when a Claude Code
+    // session closes, its voice stops right away instead of finishing.
+    if args.iter().any(|a| a == "--session-end") {
+        let mut input = String::new();
+        let _ = io::stdin().read_to_string(&mut input);
+        let hook: Value = serde_json::from_str(&input).unwrap_or_default();
+        if let (Some(file), Some(session)) = (voice_file(), hook["session_id"].as_str()) {
+            with_lock(|| stop_voice(&file, Some(session)));
+        }
+        return;
+    }
+
+    // `outloud off`, `outloud pause` etc. act on the voice and exit.
     // The last matching word wins, so `outloud toggle off` means "off".
     if let Some(word) = args
         .iter()
@@ -38,22 +60,53 @@ fn main() {
     }
 }
 
+/// outloud keeps its small state files in the home folder.
+fn home_file(name: &str) -> Option<PathBuf> {
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
+    Some(PathBuf::from(home).join(name))
+}
+
 /// The voice is off while this file exists: `~/.outloud-off`.
 fn off_flag() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
-    Some(PathBuf::from(home).join(".outloud-off"))
+    home_file(".outloud-off")
 }
 
 fn is_off() -> bool {
     off_flag().is_some_and(|flag| flag.exists())
 }
 
-/// Turns the voice on or off by removing or creating the flag file.
+/// The voice is paused while this file exists: `~/.outloud-paused`.
+fn paused_flag() -> Option<PathBuf> {
+    home_file(".outloud-paused")
+}
+
+/// Handles `on`, `off`, `toggle`, `status`, `stop`, `pause` and `resume`.
 fn switch(word: &str) {
-    let Some(flag) = off_flag() else {
+    let (Some(flag), Some(file)) = (off_flag(), voice_file()) else {
         println!("outloud: could not find your home folder");
         return;
     };
+    match word {
+        "stop" => {
+            with_lock(|| stop_voice(&file, None));
+            println!("outloud stopped the current reply");
+            return;
+        }
+        "pause" | "resume" => {
+            let pause = word == "pause";
+            let done = with_lock(|| pause_voice(&file, pause));
+            println!(
+                "{}",
+                match (done, pause) {
+                    (true, true) => "outloud paused. Run `outloud resume` to carry on.",
+                    (true, false) => "outloud resumed",
+                    (false, _) => "outloud is not reading anything right now",
+                }
+            );
+            return;
+        }
+        _ => {}
+    }
     let turn_off = match word {
         "off" => true,
         "on" => false,
@@ -64,9 +117,7 @@ fn switch(word: &str) {
     if turn_off {
         let _ = File::create(&flag);
         // Muting also silences the reply that is being read right now.
-        if let Some(pid_file) = pid_file() {
-            stop_previous(&pid_file);
-        }
+        with_lock(|| stop_voice(&file, None));
     } else {
         let _ = fs::remove_file(&flag);
     }
@@ -103,7 +154,7 @@ fn run(dry_run: bool) -> Result<(), Box<dyn std::error::Error>> {
         println!("{:?}\n---\n{text}", speech_command());
         return Ok(());
     }
-    speak(&text)
+    speak(&text, hook["session_id"].as_str().unwrap_or("-"))
 }
 
 /// Finds the most recent assistant event that contains text.
@@ -160,12 +211,20 @@ fn speech_command() -> Vec<&'static str> {
     if cfg!(target_os = "macos") {
         vec!["say"]
     } else if cfg!(windows) {
+        // Windows can't freeze a process from the command line, so the voice
+        // itself watches `~/.outloud-paused` and pauses while it exists.
         vec![
             "powershell",
             "-NoProfile",
             "-Command",
             "Add-Type -AssemblyName System.Speech; \
-             (New-Object System.Speech.Synthesis.SpeechSynthesizer).Speak([Console]::In.ReadToEnd())",
+             $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; \
+             $p = $s.SpeakAsync([Console]::In.ReadToEnd()); \
+             $f = Join-Path $env:USERPROFILE '.outloud-paused'; \
+             while (-not $p.IsCompleted) { \
+               if (Test-Path $f) { if ($s.State -eq 'Speaking') { $s.Pause() } } \
+               elseif ($s.State -eq 'Paused') { $s.Resume() }; \
+               Start-Sleep -Milliseconds 150 }",
         ]
     } else if Command::new("espeak-ng").arg("--version").output().is_ok() {
         vec!["espeak-ng"]
@@ -175,34 +234,119 @@ fn speech_command() -> Vec<&'static str> {
     }
 }
 
-/// Where the process id of the voice that is speaking now is kept, so the
-/// next reply can stop it instead of talking over it.
-fn pid_file() -> Option<PathBuf> {
-    off_flag().map(|flag| flag.with_file_name(".outloud-pid"))
+/// The voice that is speaking now, across every Claude Code session:
+/// `~/.outloud-voice` holds "<pid> <program> <session id>".
+/// Only one voice plays at a time; a new reply from any session replaces it.
+fn voice_file() -> Option<PathBuf> {
+    home_file(".outloud-voice")
 }
 
-/// Stops the voice started for an earlier reply, if it is still speaking.
-/// The file holds "<pid> <program>"; the program name is checked first, so a
-/// finished voice whose process id was reused by something else is left alone.
-fn stop_previous(pid_file: &std::path::Path) {
-    let Ok(saved) = fs::read_to_string(pid_file) else {
-        return;
-    };
-    let _ = fs::remove_file(pid_file);
+struct Voice {
+    pid: String,
+    program: String,
+    session: String,
+}
+
+fn read_voice(file: &Path) -> Option<Voice> {
+    let saved = fs::read_to_string(file).ok()?;
     let mut parts = saved.split_whitespace();
-    let (Some(pid), Some(program)) = (parts.next(), parts.next()) else {
+    let voice = Voice {
+        pid: parts.next()?.to_string(),
+        program: parts.next()?.to_string(),
+        session: parts.next().unwrap_or("-").to_string(),
+    };
+    voice.pid.parse::<u32>().ok()?;
+    Some(voice)
+}
+
+/// Runs `f` while holding `~/.outloud-lock`, so two replies that finish at
+/// the same moment (from two sessions) can't both start speaking.
+/// A lock left behind by a crash is ignored after a few seconds.
+fn with_lock<T>(f: impl FnOnce() -> T) -> T {
+    let lock = home_file(".outloud-lock");
+    let mut held = false;
+    if let Some(lock) = &lock {
+        for _ in 0..100 {
+            if fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(lock)
+                .is_ok()
+            {
+                held = true;
+                break;
+            }
+            let stale = fs::metadata(lock)
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|age| age > Duration::from_secs(5));
+            if stale {
+                let _ = fs::remove_file(lock);
+            } else {
+                thread::sleep(Duration::from_millis(20));
+            }
+        }
+    }
+    let result = f();
+    if let (true, Some(lock)) = (held, &lock) {
+        let _ = fs::remove_file(lock);
+    }
+    result
+}
+
+/// Stops the voice that is speaking now, if any. With `only_session`, it is
+/// stopped only if that session started it. The program name is checked
+/// first, so a finished voice whose process id was reused is left alone.
+fn stop_voice(file: &Path, only_session: Option<&str>) {
+    let Some(voice) = read_voice(file) else {
+        let _ = fs::remove_file(file);
         return;
     };
-    if pid.parse::<u32>().is_err() || !is_running(pid, program) {
+    if only_session.is_some_and(|s| s != voice.session) {
         return;
     }
-    let _ = if cfg!(windows) {
-        Command::new("taskkill")
-            .args(["/PID", pid, "/T", "/F"])
-            .output()
-    } else {
-        Command::new("kill").arg(pid).output()
+    let _ = fs::remove_file(file);
+    if let Some(paused) = paused_flag() {
+        let _ = fs::remove_file(paused);
+    }
+    if is_running(&voice.pid, &voice.program) {
+        kill(&voice.pid);
+    }
+}
+
+/// Pauses or resumes the voice that is speaking now. False if there is none.
+fn pause_voice(file: &Path, pause: bool) -> bool {
+    let Some(voice) = read_voice(file) else {
+        return false;
     };
+    if !is_running(&voice.pid, &voice.program) {
+        return false;
+    }
+    if let Some(flag) = paused_flag() {
+        let _ = if pause {
+            File::create(flag).map(drop)
+        } else {
+            fs::remove_file(flag)
+        };
+    }
+    if !cfg!(windows) {
+        let signal = if pause { "-STOP" } else { "-CONT" };
+        let _ = Command::new("kill").args([signal, &voice.pid]).output();
+    }
+    true
+}
+
+fn kill(pid: &str) {
+    if cfg!(windows) {
+        let _ = Command::new("taskkill")
+            .args(["/PID", pid, "/T", "/F"])
+            .output();
+    } else {
+        let _ = Command::new("kill").arg(pid).output();
+        // A paused voice only acts on the stop once it is woken up.
+        let _ = Command::new("kill").args(["-CONT", pid]).output();
+    }
 }
 
 /// True if process `pid` is alive and is running `program`.
@@ -222,24 +366,86 @@ fn is_running(pid: &str, program: &str) -> bool {
     name.contains(&program.to_lowercase())
 }
 
+/// Finds the Claude Code process this hook runs under, by walking up the
+/// parent processes. Unix only; None if it can't be found.
+fn claude_pid() -> Option<String> {
+    if cfg!(windows) {
+        return None;
+    }
+    let mut pid = std::process::id().to_string();
+    for _ in 0..8 {
+        let out = Command::new("ps")
+            .args(["-o", "ppid=,comm=", "-p", &pid])
+            .output()
+            .ok()?;
+        let line = String::from_utf8_lossy(&out.stdout).trim().to_lowercase();
+        let (ppid, comm) = line.split_once(char::is_whitespace)?;
+        if pid != std::process::id().to_string()
+            && (comm.contains("claude") || comm.contains("node"))
+        {
+            return Some(pid);
+        }
+        if ppid.trim() == "1" || ppid.trim() == "0" {
+            return None;
+        }
+        pid = ppid.trim().to_string();
+    }
+    None
+}
+
+/// Runs in the background next to a voice: if Claude Code is closed
+/// (even by closing the terminal window), the voice is stopped too.
+/// Exits as soon as the voice finishes on its own.
+fn watch(owner: &str, pid: &str, program: &str) {
+    while is_running(pid, program) {
+        let owner_alive = Command::new("ps")
+            .args(["-p", owner, "-o", "pid="])
+            .output()
+            .is_ok_and(|o| !String::from_utf8_lossy(&o.stdout).trim().is_empty());
+        if !owner_alive {
+            if let Some(file) = voice_file() {
+                with_lock(|| {
+                    if read_voice(&file).is_some_and(|v| v.pid == pid) {
+                        stop_voice(&file, None);
+                    }
+                });
+            }
+            return;
+        }
+        thread::sleep(Duration::from_millis(300));
+    }
+}
+
 /// Starts the voice and returns right away, so Claude Code isn't blocked.
-/// A voice still reading the previous reply is stopped first.
+/// Whatever is speaking now, from this or any other session, is stopped
+/// first, so only the newest reply is ever heard.
 /// Text goes in over stdin (no shell), so nothing in a reply can run as a command.
-fn speak(text: &str) -> Result<(), Box<dyn std::error::Error>> {
+fn speak(text: &str, session: &str) -> Result<(), Box<dyn std::error::Error>> {
     let cmd = speech_command();
-    let pid_file = pid_file();
-    if let Some(pid_file) = &pid_file {
-        stop_previous(pid_file);
+    let file = voice_file().ok_or("could not find your home folder")?;
+    let session: String = session.chars().filter(|c| !c.is_whitespace()).collect();
+
+    let mut child = with_lock(|| {
+        stop_voice(&file, None);
+        let child = Command::new(cmd[0])
+            .args(&cmd[1..])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+        fs::write(&file, format!("{} {} {session}", child.id(), cmd[0]))?;
+        Ok::<_, io::Error>(child)
+    })?;
+
+    if let (Some(owner), Ok(me)) = (claude_pid(), std::env::current_exe()) {
+        let _ = Command::new(me)
+            .args(["--watch", &owner, &child.id().to_string(), cmd[0]])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
     }
-    let mut child = Command::new(cmd[0])
-        .args(&cmd[1..])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()?;
-    if let Some(pid_file) = &pid_file {
-        let _ = fs::write(pid_file, format!("{} {}", child.id(), cmd[0]));
-    }
+
     child
         .stdin
         .take()
@@ -298,8 +504,16 @@ mod tests {
         let pid_file = dir.join("pid");
 
         let mut voice = Command::new("sleep").arg("30").spawn().unwrap();
-        fs::write(&pid_file, format!("{} sleep", voice.id())).unwrap();
-        stop_previous(&pid_file);
+        fs::write(&pid_file, format!("{} sleep session-a", voice.id())).unwrap();
+
+        // Another session closing leaves this voice alone...
+        stop_voice(&pid_file, Some("session-b"));
+        assert!(
+            voice.try_wait().unwrap().is_none(),
+            "stopped by another session"
+        );
+        // ...but a new reply from anywhere stops it.
+        stop_voice(&pid_file, None);
 
         let status = voice.wait().unwrap();
         assert!(!status.success(), "previous voice should have been stopped");
@@ -317,12 +531,44 @@ mod tests {
         // The saved program name does not match, as if the pid had been reused.
         let mut other = Command::new("sleep").arg("1").spawn().unwrap();
         fs::write(&pid_file, format!("{} espeak-ng", other.id())).unwrap();
-        stop_previous(&pid_file);
+        stop_voice(&pid_file, None);
 
         assert!(
             other.wait().unwrap().success(),
             "unrelated process was killed"
         );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pause_and_resume_freeze_the_voice() {
+        let dir = std::env::temp_dir().join(format!("outloud-test-pause-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let pid_file = dir.join("pid");
+        let mut voice = Command::new("sleep").arg("30").spawn().unwrap();
+        let pid = voice.id().to_string();
+        fs::write(&pid_file, format!("{pid} sleep s")).unwrap();
+        let state = || {
+            let out = Command::new("ps")
+                .args(["-p", &pid, "-o", "stat="])
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        };
+
+        assert!(pause_voice(&pid_file, true));
+        thread::sleep(Duration::from_millis(100));
+        assert!(state().starts_with('T'), "not paused: {}", state());
+        assert!(pause_voice(&pid_file, false));
+        thread::sleep(Duration::from_millis(100));
+        assert!(!state().starts_with('T'), "not resumed: {}", state());
+
+        // A paused voice can still be stopped.
+        pause_voice(&pid_file, true);
+        stop_voice(&pid_file, None);
+        assert!(!voice.wait().unwrap().success());
+        assert!(!pause_voice(&pid_file, true), "nothing left to pause");
         fs::remove_dir_all(&dir).unwrap();
     }
 }

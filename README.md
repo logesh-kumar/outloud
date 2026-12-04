@@ -11,9 +11,12 @@ with your operating system's built-in voice. No cloud, no API keys.
 
 Code blocks are spoken as "code block", markdown symbols, list bullets and
 table pipes are stripped, bare URLs are read as just their host name, and
-replies are capped at 4000 characters. A new reply stops the one still being
-read, so two replies never talk over each other. The text is passed to the voice on
+replies are capped at 4000 characters. The text is passed to the voice on
 stdin, never through a shell.
+
+Only one reply is read at a time, even with several Claude Code sessions
+open: a new reply from any session stops the one still being read. Closing a
+session (or its terminal window) stops its voice straight away.
 
 ## Install
 
@@ -44,6 +47,9 @@ Add this to `~/.claude/settings.json`, using the binary's absolute path:
   "hooks": {
     "Stop": [
       { "hooks": [{ "type": "command", "command": "/absolute/path/to/outloud" }] }
+    ],
+    "SessionEnd": [
+      { "hooks": [{ "type": "command", "command": "/absolute/path/to/outloud --session-end" }] }
     ]
   }
 }
@@ -76,10 +82,20 @@ outloud status   # show the current state
 ```
 
 The switch is a file, `~/.outloud-off`. It takes effect on the next reply, in
-every session, with no restart.
+every session, with no restart. `outloud off` also stops the reply being read.
 
-- `outloud off` also stops the reply that is being read right now.
-- To remove it for good: `/plugin uninstall outloud@outloud`, or delete the `Stop` entry from your settings.
+## Pause, resume and stop
+
+```
+/outloud:pause
+/outloud:resume
+/outloud:stop
+```
+
+Or from a terminal: `outloud pause`, `outloud resume`, `outloud stop`.
+Stop cuts the current reply off; the next reply is still read.
+
+- To remove it for good: `/plugin uninstall outloud@outloud`, or delete the `Stop` and `SessionEnd` entries from your settings.
 - Run `/hooks` in Claude Code to see whether the hook is registered.
 
 ## Develop
