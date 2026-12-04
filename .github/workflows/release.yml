@@ -1,27 +1,54 @@
 # Pushing a tag like v0.1.0 tests the code, builds a binary for each OS,
 # and attaches them to a GitHub release.
+#
+# It is safe to run more than once for the same tag, and it works whether or
+# not the release was already made by hand:
+# - the release is created only if it does not exist yet;
+# - a binary that is already attached is left as it is, so published
+#   downloads keep their checksums;
+# - SHA256SUMS.txt is rebuilt from every binary on the release.
+#
+# To add missing binaries to an older release, run this workflow by hand
+# (Actions tab -> release -> Run workflow) and give it the tag.
 name: release
 
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to build and attach binaries for (e.g. v0.1.1)
+        required: true
 
 permissions:
   contents: write
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
 
 jobs:
   create-release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
       - run: cargo test
-      - run: gh release create "$GITHUB_REF_NAME" --generate-notes
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Create the release unless it already exists
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists, adding binaries to it."
+          else
+            gh release create "$TAG" --verify-tag --generate-notes
+          fi
 
   build:
     needs: create-release
     strategy:
+      fail-fast: false
       matrix:
         include:
           - { os: macos-latest, target: aarch64-apple-darwin }
@@ -31,19 +58,36 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
       - run: rustup target add ${{ matrix.target }}
-      - run: cargo build --release --target ${{ matrix.target }}
+      - run: cargo build --release --locked --target ${{ matrix.target }}
       - name: Package and upload
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          name="outloud-$GITHUB_REF_NAME-${{ matrix.target }}"
+          name="outloud-$TAG-${{ matrix.target }}"
           dir="target/${{ matrix.target }}/release"
           if [ "$RUNNER_OS" = "Windows" ]; then
-            7z a "$name.zip" "./$dir/outloud.exe"
-            gh release upload "$GITHUB_REF_NAME" "$name.zip"
+            file="$name.zip"
+            7z a "$file" "./$dir/outloud.exe"
           else
-            tar -czf "$name.tar.gz" -C "$dir" outloud
-            gh release upload "$GITHUB_REF_NAME" "$name.tar.gz"
+            file="$name.tar.gz"
+            tar -czf "$file" -C "$dir" outloud
           fi
+          if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qxF "$file"; then
+            echo "$file is already on the release, leaving it as it is."
+          else
+            gh release upload "$TAG" "$file"
+          fi
+
+  checksums:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Rebuild SHA256SUMS.txt from every binary on the release
+        run: |
+          mkdir assets && cd assets
+          gh release download "$TAG" --pattern 'outloud-*'
+          sha256sum outloud-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "$TAG" SHA256SUMS.txt --clobber
