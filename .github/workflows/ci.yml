@@ -1,0 +1,45 @@
+# Runs on every pull request (and on pushes to main) so problems show up
+# before a merge, not when a release tag or a plugin publish fails.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup component add clippy rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+
+  plugin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Same checks the publish-plugin workflow runs, so a PR that would
+      # block publishing fails here first.
+      - name: Plugin and crate versions must match
+        run: |
+          plugin=$(jq -r .version .claude-plugin/plugin.json)
+          crate=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          echo "plugin.json: $plugin, Cargo.toml: $crate"
+          [ "$plugin" = "$crate" ]
+
+      - name: Validate the plugin
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          claude plugin validate --strict --profile directory .
