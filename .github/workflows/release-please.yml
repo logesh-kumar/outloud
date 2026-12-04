@@ -1,0 +1,48 @@
+# On every push to main, release-please keeps one "release PR" open. It bumps
+# the version in Cargo.toml, Cargo.lock and .claude-plugin/plugin.json
+# together and adds the new changes to CHANGELOG.md, based on conventional
+# commit messages (feat:, fix:, feat!: ...).
+#
+# Merging that PR tags the release and creates the GitHub release. This
+# workflow then builds and attaches the binaries, and moves `stable` to the
+# release so the plugin directory picks it up.
+#
+# Needs: Settings -> Actions -> General -> "Allow GitHub Actions to create and
+# approve pull requests".
+name: release-please
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.rp.outputs.release_created }}
+      tag_name: ${{ steps.rp.outputs.tag_name }}
+    steps:
+      - id: rp
+        uses: googleapis/release-please-action@v4
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  # A tag created with GITHUB_TOKEN doesn't trigger the tag-push workflow,
+  # so call it directly.
+  build:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}
+
+  publish-plugin:
+    needs: [release-please, build]
+    uses: ./.github/workflows/publish-plugin.yml
+    with:
+      ref: ${{ needs.release-please.outputs.tag_name }}

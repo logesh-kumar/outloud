@@ -8,6 +8,9 @@
 #   downloads keep their checksums;
 # - SHA256SUMS.txt is rebuilt from every binary on the release.
 #
+# The release-please workflow calls this one after it tags a release, because
+# a tag pushed by GITHUB_TOKEN does not start other workflows on its own.
+#
 # To add missing binaries to an older release, run this workflow by hand
 # (Actions tab -> release -> Run workflow) and give it the tag.
 name: release
@@ -19,6 +22,12 @@ on:
     inputs:
       tag:
         description: Existing tag to build and attach binaries for (e.g. v0.1.1)
+        required: true
+  workflow_call:
+    inputs:
+      tag:
+        description: Tag to build and attach binaries for
+        type: string
         required: true
 
 permissions:
