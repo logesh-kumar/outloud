@@ -1,5 +1,6 @@
-# Run this by hand (Actions tab -> publish-plugin -> Run workflow) to publish
-# the plugin to Anthropic's plugin directory.
+# Publishes the plugin to Anthropic's plugin directory. The release-please
+# workflow calls this after each release. You can also run it by hand
+# (Actions tab -> publish-plugin -> Run workflow).
 #
 # The directory has no upload API and takes no API key. It watches one branch
 # of this repo and picks up whatever lands there. So "publishing" means:
@@ -13,6 +14,12 @@ on:
       ref:
         description: Branch, tag or commit to publish
         default: main
+        required: true
+  workflow_call:
+    inputs:
+      ref:
+        description: Branch, tag or commit to publish
+        type: string
         required: true
 
 permissions:
