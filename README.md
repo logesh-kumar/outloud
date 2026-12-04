@@ -97,7 +97,9 @@ git tag vX.Y.Z && git push origin vX.Y.Z
 ```
 
 The `release` workflow tests, builds macOS, Linux and Windows binaries, and
-attaches them to a GitHub release.
+attaches them to a GitHub release, with a `SHA256SUMS.txt`. It works whether
+or not the release already exists. To add missing binaries to an older
+release, run `release` from the Actions tab and give it the tag.
 
 ### Publish the plugin
 
