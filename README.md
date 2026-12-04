@@ -108,20 +108,30 @@ cargo install --path .
 
 ## Release
 
-Bump `version` in `Cargo.toml` and `.claude-plugin/plugin.json`, then:
+Releases are run by [release-please](https://github.com/googleapis/release-please).
+Write commit messages (or squash-merge PR titles) as conventional commits:
+`fix: ...` for a patch release, `feat: ...` for a new feature, `feat!: ...`
+for a breaking change. `chore:`, `docs:` and `ci:` don't start a release.
 
-```sh
-git tag vX.Y.Z && git push origin vX.Y.Z
-```
+On each push to `main`, release-please keeps a release PR open that bumps the
+version in `Cargo.toml`, `Cargo.lock` and `.claude-plugin/plugin.json`
+together and updates `CHANGELOG.md`. Merging it:
 
-The `release` workflow tests, builds macOS, Linux and Windows binaries, and
-attaches them to a GitHub release, with a `SHA256SUMS.txt`. It works whether
-or not the release already exists. To add missing binaries to an older
-release, run `release` from the Actions tab and give it the tag.
+1. tags `vX.Y.Z` and creates the GitHub release,
+2. builds macOS, Linux and Windows binaries and attaches them with a
+   `SHA256SUMS.txt`,
+3. moves `stable` to the release, which publishes the plugin.
+
+Publishing to crates.io is still by hand: `cargo publish` from the tag.
+
+The `release` workflow can also be run by hand from the Actions tab with a
+tag, to add missing binaries to an older release. It works whether or not
+the release already exists.
 
 ### Publish the plugin
 
-The plugin directory tracks the `stable` branch. To publish, run the
+The plugin directory tracks the `stable` branch. Each release moves it. To
+publish by hand, run the
 `publish-plugin` workflow from the Actions tab. It checks the plugin and then
 moves `stable` to the commit you chose. Without Actions, do the same by hand:
 
