@@ -18,6 +18,37 @@ Only one reply is read at a time, even with several Claude Code sessions
 open: a new reply from any session stops the one still being read. Closing a
 session (or its terminal window) stops its voice straight away.
 
+outloud works in Claude Code only, because it is built on Claude Code hooks.
+The plugin is a thin wrapper: it needs the `outloud` binary installed
+separately (see [Install](#install)). Without the binary the hooks do nothing.
+
+## What it runs and what it touches
+
+Everything stays on your computer. outloud makes no network requests and
+sends your replies nowhere.
+
+- **Hooks.** On `Stop` (a reply finished) and `SessionEnd` (a session
+  closed), Claude Code runs `scripts/speak.sh` from the plugin, which runs the
+  `outloud` binary. The script looks for it in the plugin folder, then on your
+  `PATH`, then in `~/.cargo/bin`.
+- **What it reads.** The reply text Claude Code passes to the hook, or, on
+  older Claude Code versions, the last reply in the session's transcript file
+  that the hook names. It reads nothing else.
+- **What it runs.** Your OS voice: `say` on macOS, PowerShell with
+  `System.Speech` on Windows, `espeak-ng` or `spd-say` on Linux. The reply is
+  passed on stdin, never through a shell. It also starts a small copy of itself
+  in the background that stops the voice when the Claude Code session closes.
+- **Files it writes**, all in your home folder: `~/.outloud-off` (muted),
+  `~/.outloud-paused` (paused), `~/.outloud-voice` (which voice process is
+  speaking, so a new reply can stop it) and `~/.outloud-lock`. Nothing else is
+  stored, and no reply text is saved.
+- **Slash commands.** `/outloud:on`, `off`, `pause`, `resume` and `stop` run
+  the matching `outloud` command and nothing else.
+
+The binary is built from the Rust source in `src/`. Prebuilt binaries on the
+Releases page are built by the `release` GitHub workflow in this repository,
+with a `SHA256SUMS.txt` to check them against.
+
 ## Install
 
 1. Install the binary (needs [Rust](https://rustup.rs)):

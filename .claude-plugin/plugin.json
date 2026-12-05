@@ -1,5 +1,6 @@
 {
   "name": "outloud",
+  "displayName": "outloud",
   "version": "0.1.1",
   "description": "Reads each Claude Code reply out loud using your OS's built-in voice. No cloud, no API keys.",
   "license": "MIT",
@@ -11,7 +12,15 @@
     "hooks"
   ],
   "author": {
-    "name": "logesh-kumar"
+    "name": "logesh-kumar",
+    "url": "https://github.com/logesh-kumar"
   },
-  "repository": "https://github.com/logesh-kumar/outloud"
+  "homepage": "https://github.com/logesh-kumar/outloud#readme",
+  "repository": "https://github.com/logesh-kumar/outloud",
+  "icon": "./.claude-plugin/icon.png",
+  "documentationUrl": "https://github.com/logesh-kumar/outloud#readme",
+  "supportUrl": "https://github.com/logesh-kumar/outloud/issues",
+  "network": {
+    "hosts": []
+  }
 }
