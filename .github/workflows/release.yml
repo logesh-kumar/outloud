@@ -53,6 +53,30 @@ jobs:
           else
             gh release create "$TAG" --verify-tag --generate-notes
           fi
+      - name: Add install steps to the release notes
+        run: |
+          gh release view "$TAG" --json body --jq .body > notes.md
+          if grep -qF '<!-- outloud-install -->' notes.md; then
+            echo "Release notes already have the install steps."
+            exit 0
+          fi
+          cat >> notes.md <<EOF
+
+          <!-- outloud-install -->
+          ## Install
+
+          1. Download the binary for your system below, unpack it and put \`outloud\` on your \`PATH\` (or run \`cargo install outloud\`).
+          2. In Claude Code:
+
+             \`\`\`
+             /plugin marketplace add logesh-kumar/outloud
+             /plugin install outloud@outloud
+             \`\`\`
+
+          Already installed? Replace the binary, then run \`/plugin marketplace update outloud\`.
+          Full instructions: https://github.com/logesh-kumar/outloud#install
+          EOF
+          gh release edit "$TAG" --notes-file notes.md
 
   build:
     needs: create-release
