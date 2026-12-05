@@ -1,7 +1,7 @@
 {
   "name": "outloud",
   "displayName": "outloud",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Reads each Claude Code reply out loud using your OS's built-in voice. No cloud, no API keys.",
   "license": "MIT",
   "keywords": [
