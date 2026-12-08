@@ -51,23 +51,36 @@ with a `SHA256SUMS.txt` to check them against.
 
 ## Install
 
-1. Install the binary (needs [Rust](https://rustup.rs)):
+outloud is installed from this repository's own plugin marketplace. It isn't
+in Anthropic's plugin directory: the directory accepts command hooks only from
+Verified organizations, and outloud is a command hook.
 
-   ```sh
-   cargo install outloud
-   ```
+1. **Install the `outloud` binary.** Pick one:
 
-   Or download a prebuilt binary from the
-   [Releases page](https://github.com/logesh-kumar/outloud/releases) and put it on your `PATH`.
+   - Download it from the
+     [latest release](https://github.com/logesh-kumar/outloud/releases/latest):
+     `aarch64-apple-darwin` for Apple Silicon Macs, `x86_64-apple-darwin` for
+     Intel Macs, `x86_64-unknown-linux-gnu` for Linux,
+     `x86_64-pc-windows-msvc` for Windows. Unpack it and put `outloud` (or
+     `outloud.exe`) on your `PATH`. `SHA256SUMS.txt` on the release has the
+     checksums.
+   - Or build it with [Rust](https://rustup.rs): `cargo install outloud`
 
-2. Add the plugin in Claude Code:
+   Check it with `outloud status`. On Linux, install a voice if you have none:
+   `sudo apt install espeak-ng`.
+
+2. **Add the plugin in Claude Code:**
 
    ```
    /plugin marketplace add logesh-kumar/outloud
    /plugin install outloud@outloud
    ```
 
-On Linux, install a voice if you have none: `sudo apt install espeak-ng`.
+   The next reply is read aloud. Run `/hooks` to see the `Stop` and
+   `SessionEnd` hooks if it isn't.
+
+To update later, get the new binary the same way, then run
+`/plugin marketplace update outloud` in Claude Code.
 
 ### Without the plugin
 
@@ -161,8 +174,9 @@ the release already exists.
 
 ### Publish the plugin
 
-The plugin directory tracks the `stable` branch. Each release moves it. To
-publish by hand, run the
+`stable` always points at the latest release. It is kept for a future
+listing in Anthropic's plugin directory, which follows one branch (outloud
+isn't listed there yet). Each release moves it. To move it by hand, run the
 `publish-plugin` workflow from the Actions tab. It checks the plugin and then
 moves `stable` to the commit you chose. Without Actions, do the same by hand:
 
